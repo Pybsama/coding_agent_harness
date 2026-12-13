@@ -9,6 +9,11 @@ config({ path: "../.env" });
 
 const apiKey = process.env.OPENAI_API_KEY;
 const model = process.env.OPENAI_MODEL;
+const model_context_window = process.env.MODEL_CONTEXT_WINDOW;
+
+const SUMMARIZE_THRESHOLD = Number(model_context_window) ?? 1000000 * 0.7;
+
+let CURR_CONTEXT_WINDOW_SIZE = 0 ;
 
 if (!apiKey || !model) {
   throw new Error("Set OPENAI_API_KEY and OPENAI_MODEL in ../..env");
@@ -156,6 +161,8 @@ Verification: (the test command you ran and its result)
 
 If user ask simple question you can reply directly with answer.`;
 
+const summarization_prompt = `Summarize this coding session so another agent can continue it. Include the user's goal, files read and changed, edits made, the last test result, and what is still unsolved.`;
+
 async function runAgent(userText: string) {
   input.push({role:"user", content: userText});
 
@@ -169,7 +176,9 @@ async function runAgent(userText: string) {
       instructions,
     });
 
-    console.log("tokens:", response.usage?.input_tokens, "in,", response.usage?.output_tokens, "out");
+    CURR_CONTEXT_WINDOW_SIZE = response.usage?.input_tokens ?? 0;
+
+    console.log("Current context window : ", CURR_CONTEXT_WINDOW_SIZE);
 
     input.push(...response.output);
 
@@ -181,6 +190,9 @@ async function runAgent(userText: string) {
 
     if (calls.length === 0) {
       console.log("[done] ANSWER: ", response.output_text);
+      if(CURR_CONTEXT_WINDOW_SIZE >= SUMMARIZE_THRESHOLD){
+        await summarize(input);
+      }
       break;
     }
 
@@ -217,8 +229,24 @@ while(true){
     }
     continue;
   }
+  if(line === "/compact"){
+    summarize(input);
+  }
   
   await runAgent(line);
 }
 
 rl.close();
+
+async function summarize(input: any[]) {
+  const response = await client.responses.create({
+    model,
+    input,
+    instructions: summarization_prompt
+  })
+
+  input.length = 0;
+  input.push({role: "user", content: response.output_text});
+  console.log(`Resetted context window : `, response.usage?.input_tokens);
+}
+
