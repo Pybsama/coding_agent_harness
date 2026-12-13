@@ -73,7 +73,9 @@ export const tools = [
   },
 ];
 
-export const run: Record<string, (args: any) => string | Promise<string>> = {
+export type RunTable = Record<string, (args: any) => string | Promise<string>>;
+
+export const run: RunTable = {
   read_file: (args) => readFileSync(args.path, "utf-8"),
 
   list_files: (args) =>

@@ -1,65 +1,80 @@
-import { client, model, SUMMARIZE_THRESHOLD } from "./config.js";
-import { instructions, summarization_prompt } from "./prompts.js";
-import { tools, run } from "./tools.js";
+import { client, model } from "./config.js";
+import { summarization_prompt } from "./prompts.js";
+import type { RunTable } from "./tools.js";
 
-// The conversation history. Exported so mini.ts can clear it.
+// The main conversation history. Exported so mini.ts can clear and compact it.
 export const input: any[] = [];
 
-let CURR_CONTEXT_WINDOW_SIZE = 0 ;
+// What one run of the loop gives back to its caller.
+export type AgentResult = {
+  text: string;   // the final answer
+  tokens: number; // rough size of `history` after the answer (last call's input + output)
+};
 
-export async function runAgent(userText: string) {
-  input.push({role:"user", content: userText});
+const MAX_STEPS = 10;
 
-  for (let step = 1; step <= 10; step++) {
-  
-    console.log(`\n[call ${step}] sending ${input.length} items to the model`);
+// Runs the agent loop on ANY history, with ANY tools. It touches no globals,
+// so a subagent can call it with its own fresh history.
+export async function runAgent(
+  history: any[],
+  tools: any[],
+  run: RunTable,
+  instructions: string,
+  label = "main",
+): Promise<AgentResult> {
+  let tokens = 0;
+
+  for (let step = 1; step <= MAX_STEPS; step++) {
+    console.log(`\n[${label} call ${step}] sending ${history.length} items to the model`);
     const response = await client.responses.create({
       model,
       tools,
-      input,
+      input: history,
       instructions,
     });
 
-    CURR_CONTEXT_WINDOW_SIZE = response.usage?.input_tokens ?? 0;
+    const inputTokens = response.usage?.input_tokens ?? 0;
+    const outputTokens = response.usage?.output_tokens ?? 0;
+    tokens = inputTokens + outputTokens;
+    console.log(`[${label} call ${step}] tokens: ${inputTokens} in, ${outputTokens} out`);
 
-    console.log("Current context window : ", CURR_CONTEXT_WINDOW_SIZE);
-
-    input.push(...response.output);
+    history.push(...response.output);
 
     const calls: any[] = [];
-
     for (const item of response.output) {
       if (item.type === "function_call") calls.push(item);
     }
 
+    // No tool calls means the model gave its final answer.
     if (calls.length === 0) {
-      console.log("[done] ANSWER: ", response.output_text);
-      if(CURR_CONTEXT_WINDOW_SIZE >= SUMMARIZE_THRESHOLD){
-        await summarize(input);
-      }
-      break;
+      return { text: response.output_text, tokens };
     }
 
     for (const call of calls) {
-      console.log(
-        `[call ${step}] model asks for: ${call.name} (${call.arguments})`,
-      );
+      console.log(`[${label} call ${step}] model asks for: ${call.name} (${call.arguments})`);
       let result: string;
       try {
-        if (!run[call.name]) throw new Error(`unknown tool ${call.name}`);
+        if (!run[call.name]) throw new Error(`Unknown tool ${call.name}`);
         result = await run[call.name](JSON.parse(call.arguments));
       } catch (err) {
         result = `Error: ${(err as Error).message}`;
       }
 
-      console.log(`[call ${step}] tool returned ${result.length} characters`);
-      input.push({
+      console.log(`[${label} call ${step}] tool returned ${result.length} characters`);
+      history.push({
         type: "function_call_output",
         call_id: call.call_id,
         output: result,
       });
     }
   }
+
+  // The loop ran out of steps. Every function_call has its output at this point,
+  // so the history is still valid; the caller just gets told the work is unfinished.
+  return {
+    text: `Stopped after ${MAX_STEPS} steps without a final answer. The task may be unfinished.`,
+    tokens,
+  };
 }
 
 export async function summarize(input: any[]) {
