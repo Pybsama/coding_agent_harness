@@ -1,17 +1,15 @@
 {
   "name": "agent",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "A small terminal coding agent built from scratch to learn how agent harnesses work.",
   "scripts": {
     "test": "vitest run",
-    "hello": "tsx src/hello.ts",
     "typecheck": "tsc --noEmit",
     "mini": "tsx src/mini.ts"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "dotenv": "^18.0.10",
