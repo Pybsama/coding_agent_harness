@@ -47,7 +47,7 @@ cp .env.example .env
 # 2. Install and start
 cd agent
 npm install
-npm run mini
+npm start
 ```
 
 You get a `>` prompt. Try the included example project, which has a deliberate bug:
@@ -146,7 +146,7 @@ everything a worker needs into the `task` text, and it has to relay results betw
   format (for example `RESULT: PASSED` or `VERDICT: CHANGES NEEDED`), so the main agent can
   act on it reliably.
 
-### 5. Context compaction ([`agent/src/mini.ts`](agent/src/mini.ts))
+### 5. Context compaction ([`agent/src/index.ts`](agent/src/index.ts))
 
 The history grows with every call. After a turn, if it uses 70% of `MODEL_CONTEXT_WINDOW`,
 the history is replaced by a model-written summary. Compaction only runs **between turns**,
@@ -161,7 +161,7 @@ make the API reject the next request.
 terminal-agent/
 ├── agent/                  the agent (TypeScript, ES modules, run with tsx)
 │   └── src/
-│       ├── mini.ts         entry point: the prompt loop, /commands, the main agent's tools
+│       ├── index.ts        entry point: the prompt loop, /commands, the main agent's tools
 │       ├── agent.ts        runAgent (the loop) and summarize (compaction)
 │       ├── subagent.ts     worker roles and the delegate_task tool
 │       ├── tools.ts        the basic tools (definition + execute)
@@ -174,12 +174,12 @@ terminal-agent/
 └── LICENSE
 ```
 
-Imports only point one way (`mini → subagent → agent / tools`), so there are no circular imports.
+Imports only point one way (`index → subagent → agent / tools`), so there are no circular imports.
 
 ### Extending it
 
 - **Add a tool:** create a `Tool` object in `tools.ts`, then add it to an agent's list
-  (`mainTools` in `mini.ts`, or a role in `subagent.ts`).
+  (`mainTools` in `index.ts`, or a role in `subagent.ts`).
 - **Add a worker role:** add an entry to `roles` in `subagent.ts`, add its name to the
   `role` enum and the description of `delegate_task`, and write its prompt in `prompts.ts`.
 
@@ -187,7 +187,7 @@ Imports only point one way (`mini → subagent → agent / tools`), so there are
 
 | Script | What it does |
 |---|---|
-| `npm run mini` | Start the agent |
+| `npm start` | Start the agent |
 | `npm run typecheck` | Type-check without running anything (free, no API calls) |
 
 ---
