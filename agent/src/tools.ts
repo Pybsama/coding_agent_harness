@@ -3,9 +3,23 @@ import { spawnSync } from "node:child_process";
 import { editFile } from "./edit-file.js";
 import { confirm } from "./terminal.js";
 
-export const tools = [
-  {
-    type: "function" as const,
+// A tool keeps both of its halves together:
+// - definition: what the model sees (sent to the API)
+// - execute: what our code runs when the model asks for it
+export type Tool = {
+  definition: {
+    type: "function";
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+    strict: boolean;
+  };
+  execute: (args: any) => string | Promise<string>;
+};
+
+export const readFileTool: Tool = {
+  definition: {
+    type: "function",
     name: "read_file",
     description: "Read a text file and return its contents.",
     parameters: {
@@ -18,8 +32,12 @@ export const tools = [
     },
     strict: true,
   },
-  {
-    type: "function" as const,
+  execute: (args) => readFileSync(args.path, "utf-8"),
+};
+
+export const listFilesTool: Tool = {
+  definition: {
+    type: "function",
     name: "list_files",
     description:
       'List the files and folders in a directory. Folders end with a slash. Use "." for the current folder.',
@@ -33,8 +51,16 @@ export const tools = [
     },
     strict: true,
   },
-  {
-    type: "function" as const,
+  execute: (args) =>
+    readdirSync(args.path, { withFileTypes: true })
+      .filter((e) => e.name !== "node_modules" && e.name !== ".git")
+      .map((e) => (e.isDirectory() ? e.name + "/" : e.name))
+      .join("\n"),
+};
+
+export const runCommandTool: Tool = {
+  definition: {
+    type: "function",
     name: "run_command",
     description:
       "Run a shell command in the current folder and return its exit code and output.",
@@ -48,8 +74,23 @@ export const tools = [
     },
     strict: true,
   },
-  {
-    type: "function" as const,
+  execute: async (args) => {
+    console.log(`\n The agent wants to run: ${args.command}`);
+    if (!(await confirm(" Allow?")))
+      return "The user refused to run this command.";
+    const r = spawnSync(args.command, {
+      shell: true,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    const output = `${r.stdout ?? ""} ${r.stderr ?? ""}`.slice(0, 10_000);
+    return `exit code: ${r.status}\n${output}${r.error ? `\nerror: ${r.error.message}` : ""}`;
+  },
+};
+
+export const editFileTool: Tool = {
+  definition: {
+    type: "function",
     name: "edit_file",
     description:
       "Replace one exact piece of text in a file with new text. old_string must match the file exactly, including spaces and line breaks, and must appear exactly once. Read the file first so you can copy the text exactly.",
@@ -71,38 +112,33 @@ export const tools = [
     },
     strict: true,
   },
-];
-
-export type RunTable = Record<string, (args: any) => string | Promise<string>>;
-
-export const run: RunTable = {
-  read_file: (args) => readFileSync(args.path, "utf-8"),
-
-  list_files: (args) =>
-    readdirSync(args.path, { withFileTypes: true })
-      .filter((e) => e.name !== "node_modules" && e.name !== ".git")
-      .map((e) => (e.isDirectory() ? e.name + "/" : e.name))
-      .join("\n"),
-
-  run_command: async (args) => {
-    console.log(`\n The agent wants to run: ${args.command}`);
-    if (!(await confirm(" Allow?")))
-      return "The user refused to run this command.";
-    const r = spawnSync(args.command, {
-      shell: true,
-      encoding: "utf8",
-      timeout: 30_000,
-    });
-    const output = `${r.stdout ?? ""} ${r.stderr ?? ""}`.slice(0, 10_000);
-    return `exit code: ${r.status}\n${output}${r.error ? `\nerror: ${r.error.message}` : ""}`;
-  },
-
-  edit_file: async (args) => {
+  execute: async (args) => {
     console.log(`\n  The agent wants to edit: ${args.path}`);
     console.log("  --- old ---\n" + args.old_string);
     console.log("  --- new ---\n" + args.new_string);
     if (!(await confirm("  Apply this edit?")))
       return "The user refused this edit. The file was not changed.";
     return editFile(args);
+  },
+};
+
+export const gitDiffTool: Tool = {
+  definition: {
+    type: "function",
+    name: "git_diff",
+    description: "Show uncommitted changes to files git already tracks (runs git diff). Read-only.",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  execute: () => {
+    // No shell: the model cannot add extra commands. It always runs exactly "git diff".
+    const r = spawnSync("git", ["diff"], { encoding: "utf8" });
+    const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
+    return output.slice(0, 10_000) || "No uncommitted changes.";
   },
 };

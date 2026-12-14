@@ -1,34 +1,32 @@
 import { client, model } from "./config.js";
 import { summarization_prompt } from "./prompts.js";
-import type { RunTable } from "./tools.js";
+import type { Tool } from "./tools.js";
 
-// The main conversation history. Exported so mini.ts can clear and compact it.
 export const input: any[] = [];
 
-// What one run of the loop gives back to its caller.
 export type AgentResult = {
-  text: string;   // the final answer
-  tokens: number; // rough size of `history` after the answer (last call's input + output)
+  text: string;   
+  tokens: number; 
 };
 
-const MAX_STEPS = 10;
+const DEFAULT_MAX_STEPS = 10;
 
-// Runs the agent loop on ANY history, with ANY tools. It touches no globals,
-// so a subagent can call it with its own fresh history.
 export async function runAgent(
   history: any[],
-  tools: any[],
-  run: RunTable,
+  tools: Tool[],
   instructions: string,
   label = "main",
+  maxSteps = DEFAULT_MAX_STEPS,
 ): Promise<AgentResult> {
   let tokens = 0;
+  // The API only gets the definitions. The execute functions stay in our code.
+  const definitions = tools.map((t) => t.definition);
 
-  for (let step = 1; step <= MAX_STEPS; step++) {
+  for (let step = 1; step <= maxSteps; step++) {
     console.log(`\n[${label} call ${step}] sending ${history.length} items to the model`);
     const response = await client.responses.create({
       model,
-      tools,
+      tools: definitions,
       input: history,
       instructions,
     });
@@ -45,7 +43,6 @@ export async function runAgent(
       if (item.type === "function_call") calls.push(item);
     }
 
-    // No tool calls means the model gave its final answer.
     if (calls.length === 0) {
       return { text: response.output_text, tokens };
     }
@@ -54,8 +51,10 @@ export async function runAgent(
       console.log(`[${label} call ${step}] model asks for: ${call.name} (${call.arguments})`);
       let result: string;
       try {
-        if (!run[call.name]) throw new Error(`Unknown tool ${call.name}`);
-        result = await run[call.name](JSON.parse(call.arguments));
+        // Find the tool the model asked for, in THIS agent's list only.
+        const tool = tools.find((t) => t.definition.name === call.name);
+        if (!tool) throw new Error(`Unknown tool ${call.name}`);
+        result = await tool.execute(JSON.parse(call.arguments));
       } catch (err) {
         result = `Error: ${(err as Error).message}`;
       }
@@ -69,10 +68,8 @@ export async function runAgent(
     }
   }
 
-  // The loop ran out of steps. Every function_call has its output at this point,
-  // so the history is still valid; the caller just gets told the work is unfinished.
   return {
-    text: `Stopped after ${MAX_STEPS} steps without a final answer. The task may be unfinished.`,
+    text: `Stopped after ${maxSteps} steps without a final answer. The task may be unfinished.`,
     tokens,
   };
 }
