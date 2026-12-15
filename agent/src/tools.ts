@@ -1,7 +1,9 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { editFile } from "./edit-file.js";
 import { confirm } from "./terminal.js";
+import path, { dirname } from "node:path";
+import { error } from "node:console";
 
 // A tool keeps both of its halves together:
 // - definition: what the model sees (sent to the API)
@@ -136,9 +138,41 @@ export const gitDiffTool: Tool = {
     strict: true,
   },
   execute: () => {
-    // No shell: the model cannot add extra commands. It always runs exactly "git diff".
     const r = spawnSync("git", ["diff"], { encoding: "utf8" });
     const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
     return output.slice(0, 10_000) || "No uncommitted changes.";
   },
 };
+
+export const createFileTool: Tool = {
+  definition: {
+    type: "function",
+    name: "create_file",
+    description: "create a file at given path with proper extension.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Full path of the new file, including its name and extension, e.g src/utils.js"},
+        content: { type: "string", description: "The complete text to write into the file."}
+      },
+      required: ["path", "content"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  execute: async (args) => {
+    if(existsSync(args.path)){
+      throw new Error(`${args.path} already exists. use edit_file to change it, or choose another path.`);
+    }
+
+    if(!(await confirm(" Create this file?"))){
+      return "The user refused to create this file. Nothing was written.";
+    }
+
+    mkdirSync(dirname(args.path), {recursive: true});
+    writeFileSync(args.path, args.content, {encoding: "utf8", flag: "wx"});
+
+    const lines = args.content.split("\n").length;
+    return `Created ${args.path} (${lines} lines).`;
+  }
+}

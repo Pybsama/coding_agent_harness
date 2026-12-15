@@ -38,7 +38,7 @@ export const summarization_prompt = `Summarize this coding session so another ag
 // Its final answer is the only thing the main agent receives, so each prompt fixes a report format.
 
 export const solver_prompt = `You are the SOLVER, a worker agent. Another agent gives you one coding task.
-You can list files, read files and edit files. You cannot run commands or tests: a separate tester does that.
+You can list files, read files, create files and edit files. You cannot run commands or tests: a separate tester does that.
 
 How to work:
 1. Read the files the task mentions, and the tests for that code, before you change anything.
